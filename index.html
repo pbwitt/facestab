@@ -276,7 +276,7 @@ body.touchmode .stagewrap{align-items:flex-start}
       <details class="how">
         <summary>How to fight</summary>
         <ul>
-          <li><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> move, <kbd>W</kbd>/<kbd>↑</kbd> jump, <kbd>S</kbd>/<kbd>↓</kbd> duck.</li>
+          <li><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> move, <kbd>W</kbd>/<kbd>↑</kbd> jump, <kbd>S</kbd>/<kbd>↓</kbd> duck. You face the way you move, so walk toward whoever you want to stab. To back off while still facing someone, hold block and walk backwards.</li>
           <li><kbd>Space</kbd> or <kbd>J</kbd> stabs. <b>Hold and release</b> for a charged <b>lunge</b>: big damage, big risk.</li>
           <li><kbd>Shift</kbd> or <kbd>K</kbd> blocks with a pot lid. Blocking wears down your guard, and a broken guard leaves you dizzy.</li>
           <li><kbd>L</kbd> or <kbd>F</kbd> throws a <b>ninja star</b> at face height. You carry 3 and they recharge. Pot lids block them and ducking dodges them.</li>
@@ -657,7 +657,7 @@ function upd(G, i, inp, live) {
   me.t++; if (me.fl > 0) me.fl--;
   const ground = me.y >= FLOOR;
   const mv = (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
-  const face = () => { const o = nearestFoe(G, me); if (o && Math.abs(o.x - me.x) > 2) me.f = o.x > me.x ? 1 : -1; };
+  const face = () => { if (mv) me.f = mv; }; // you face the way you move (blocking keeps your facing)
   if (me.s !== 'block' && me.s !== 'bstun' && me.s !== 'broke') me.g = Math.min(T.gMax, me.g + T.gRegen);
   if (me.am < T.star.max && ++me.ar >= T.star.regen) { me.am++; me.ar = 0; }
 
@@ -956,6 +956,9 @@ function botThink(G, i) {
     else if (ad > 140) { m = r < .45 ? 'stab' : r < .6 ? 'approach' : r < .75 ? 'lunge' : 'retreat'; dur = m === 'lunge' ? rand(22, 34) : rand(8, 18); }
     else { m = r < .42 ? 'stab' : r < .6 ? 'retreat' : r < .75 ? 'duck' : r < .85 ? 'jump' : 'block'; dur = rand(8, 18); }
     bot.mode = m; bot.start = f; bot.until = f + Math.round(dur); bot.js = 0;
+  }
+  if ((op.x - me.x) * me.f < 0 && ['stab', 'lunge', 'throw', 'twist', 'block'].includes(bot.mode)) {
+    inp[tw] = 1; bot.start = f + 1; inp.n = bot.n; inp.t = bot.tn; return inp; // turn around first
   }
   const el = f - bot.start;
   switch (bot.mode) {
