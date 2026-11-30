@@ -333,7 +333,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const rand = (a, b) => a + Math.random() * (b - a);
 const qp = new URLSearchParams(location.search);
 
-const W = 960, H = 540, FLOOR = 468, HEAD_R = 40, XMIN = 50, XMAX = W - 50, STEP_MS = 1000 / 60;
+const W = 960, H = 540, FLOOR = 468, HEAD_R = 64, XMIN = 72, XMAX = W - 72, STEP_MS = 1000 / 60;
 const PREFIX = 'facestab-v1-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REACTS = ['🔥', '😂', '😱', '🔪', '🩹', '👏', '💀', '🫣'];
@@ -345,7 +345,7 @@ const COL = [
   { main: '#3ec5ff', dark: '#1773a3' },
 ];
 const T = {
-  walk: 4.4, blockWalk: 1.5, chargeWalk: 1.6, airAccel: .45, jumpV: -13.5, grav: .62, sep: 76,
+  walk: 4.4, blockWalk: 1.5, chargeWalk: 1.6, airAccel: .45, jumpV: -13.5, grav: .62, sep: 108,
   stab: { up: 4, act: 5, rec: 11, dmg: 9, airDmg: 11 },
   lunge: { min: 18, max: 48, v0: 10, v1: 5, act: 12, rec: 24, dmg: 15, bonus: 10 },
   hurt: 16, hurtBig: 26, bstun: 10, broke: 55,
@@ -447,14 +447,14 @@ function toWaiting(G) {
 
 function pose(p) {
   const d = p.s === 'duck';
-  return { hip: p.y - (d ? 38 : 72), sh: p.y - (d ? 66 : 130), head: p.y - (d ? 92 : 172) };
+  return { hip: p.y - (d ? 34 : 72), sh: p.y - (d ? 56 : 130), head: p.y - (d ? 76 : 180) }; // big heads: ducking tucks the head down low
 }
 function headPos(p) { return { x: p.x, y: pose(p).head }; }
 function knife(p) {
   const P = pose(p), sx = p.x + p.f * 12, sy = P.sh + 6;
   let ang, reach;
   switch (p.s) {
-    case 'stab': case 'lunge': ang = p.a ? .62 : -.2; reach = 26 + 52 * p.e; break;
+    case 'stab': case 'lunge': ang = p.a ? .62 : -.38; reach = 26 + 52 * p.e; break;
     case 'charge': { const k = Math.min(1, p.c / T.lunge.min); ang = .15 - .35 * k; reach = 20 - 16 * k; break; }
     case 'win': ang = -1.35; reach = 44; break;
     case 'hurt': case 'broke': case 'ko': ang = 1.0; reach = 26; break;
@@ -542,12 +542,12 @@ function upd(G, i, inp, live) {
   me.y += me.vy; me.x += me.vx;
   if (me.y >= FLOOR) { me.y = FLOOR; if (me.vy > 0) { me.vy = 0; if (me.s === 'air') setS(me, 'idle'); } }
   me.x = clamp(me.x, XMIN, XMAX);
-  if (me.s === 'ko') me.x = me.f < 0 ? Math.min(me.x, W - 190) : Math.max(me.x, 190); // keep the fallen face on screen
+  if (me.s === 'ko') me.x = me.f < 0 ? Math.min(me.x, W - 250) : Math.max(me.x, 250); // keep the fallen face on screen
 }
 
 function separate(a, b) {
   const dx = b.x - a.x;
-  if (Math.abs(dx) >= T.sep || Math.abs(a.y - b.y) >= 110) return;
+  if (Math.abs(dx) >= T.sep || Math.abs(a.y - b.y) >= 140) return;
   const s = dx >= 0 ? 1 : -1, mid = (a.x + b.x) / 2;
   let ax = mid - s * T.sep / 2, bx = mid + s * T.sep / 2;
   const lo = Math.min(ax, bx), hi = Math.max(ax, bx);
@@ -583,7 +583,8 @@ function hitCheck(G, i) {
     } else {
       const dmg = lunge ? Math.round(T.lunge.dmg + T.lunge.bonus * me.pw) : (me.a ? T.stab.airDmg : T.stab.dmg);
       op.hp = Math.max(0, op.hp - dmg); op.fl = 14;
-      op.m.push({ x: Math.round(clamp(cp.x - hc.x, -24, 24) + rand(-5, 5)), y: Math.round(clamp(cp.y - hc.y, -24, 24) + rand(-5, 5)), r: Math.round(rand(-80, 80)) });
+      const fs = 40 / HEAD_R; // band-aid positions are stored in 40-unit face space
+      op.m.push({ x: Math.round(clamp((cp.x - hc.x) * fs, -24, 24) + rand(-5, 5)), y: Math.round(clamp((cp.y - hc.y) * fs, -24, 24) + rand(-5, 5)), r: Math.round(rand(-80, 80)) });
       if (op.m.length > 10) op.m.shift();
       const words = lunge ? BIG_WORDS : WORDS;
       emit(G, { k: 'hit', p: op.i, x: Math.round(cp.x), y: Math.round(cp.y), d: dmg, big: lunge ? 1 : 0, w: Math.floor(Math.random() * words.length) });
@@ -597,7 +598,7 @@ function hitCheck(G, i) {
         G.freeze = lunge ? 10 : 5;
       }
     }
-  } else if (!me.dg && op.s === 'duck' && Math.abs(k.tx - hc.x) < HEAD_R && k.ty < hc.y) {
+  } else if (!me.dg && !me.a && op.s === 'duck' && Math.abs(k.tx - hc.x) < HEAD_R && k.ty < hc.y) {
     me.dg = true;
     emit(G, { k: 'dodge', p: op.i, x: Math.round(hc.x), y: Math.round(hc.y - HEAD_R - 24) });
   }
@@ -648,14 +649,14 @@ function botThink(G) {
   const inp = { l: 0, r: 0, u: 0, d: 0, a: 0, b: 0, n: bot.n };
   if (G.phase !== 'fight') { bot.mode = 'idle'; bot.until = 0; return inp; }
   if (f >= bot.until) {
-    const threat = ad < 230 && (op.s === 'charge' || (op.s === 'stab' && !op.a && op.t < 4) || op.s === 'lunge');
+    const threat = ad < 260 && (op.s === 'charge' || (op.s === 'stab' && !op.a && op.t < 4) || op.s === 'lunge');
     const r = Math.random();
     let m, dur;
     if (threat && r < .45) { m = 'block'; dur = rand(14, 30); }
     else if (threat && r < .7) { m = 'duck'; dur = rand(14, 24); }
     else if (op.s === 'air' && ad < 200 && r < .35) { m = 'block'; dur = 20; }
-    else if (ad > 170) { m = r < .12 ? 'jump' : r < .24 ? 'lunge' : 'approach'; dur = m === 'lunge' ? rand(24, 44) : rand(10, 24); }
-    else if (ad > 110) { m = r < .45 ? 'stab' : r < .6 ? 'approach' : r < .75 ? 'lunge' : 'retreat'; dur = m === 'lunge' ? rand(22, 34) : rand(8, 18); }
+    else if (ad > 210) { m = r < .12 ? 'jump' : r < .24 ? 'lunge' : 'approach'; dur = m === 'lunge' ? rand(24, 44) : rand(10, 24); }
+    else if (ad > 140) { m = r < .45 ? 'stab' : r < .6 ? 'approach' : r < .75 ? 'lunge' : 'retreat'; dur = m === 'lunge' ? rand(22, 34) : rand(8, 18); }
     else { m = r < .42 ? 'stab' : r < .6 ? 'retreat' : r < .75 ? 'duck' : r < .85 ? 'jump' : 'block'; dur = rand(8, 18); }
     bot.mode = m; bot.start = f; bot.until = f + Math.round(dur); bot.js = 0;
   }
@@ -667,7 +668,7 @@ function botThink(G) {
     case 'duck': inp.d = 1; break;
     case 'stab': if (el === 0) bot.n++; break;
     case 'lunge': if (el === 0) bot.n++; inp.a = el < bot.until - bot.start - 1 ? 1 : 0; inp[tw] = 1; break;
-    case 'jump': inp.u = el < 2 ? 1 : 0; inp[tw] = 1; if (me.vy > 1 && !bot.js && ad < 170) { bot.n++; bot.js = 1; } break;
+    case 'jump': inp.u = el < 2 ? 1 : 0; inp[tw] = 1; if (me.vy > 1 && !bot.js && ad < 200) { bot.n++; bot.js = 1; } break;
   }
   inp.n = bot.n;
   return inp;
@@ -790,8 +791,8 @@ function makeCard(root, key, kind) {
   }
   function commit() {
     if (!src) return;
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const cg = c.getContext('2d'); cg.fillStyle = '#888'; cg.fillRect(0, 0, 128, 128); paint(cg, 128);
+    const c = document.createElement('canvas'); c.width = c.height = 200;
+    const cg = c.getContext('2d'); cg.fillStyle = '#888'; cg.fillRect(0, 0, 200, 200); paint(cg, 200);
     data = c.toDataURL('image/jpeg', .82); store.set(key + '.av', data);
   }
   if (data) { const im = new Image(); im.onload = () => { dataImg = im; draw(); }; im.src = data; }
@@ -986,7 +987,7 @@ function drawBody(p, i, now) {
   for (const [fx_, fy] of feet) { ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(fx_ + p.f * 5, fy + 2, 13, 7, 0, 0, 7); ctx.fill(); }
   // back arm
   let bh;
-  if (p.s === 'block' || p.s === 'bstun') bh = [x + p.f * 40, P.head + 12];
+  if (p.s === 'block' || p.s === 'bstun') bh = [x + p.f * 52, P.head + 26];
   else if (p.s === 'hurt' || p.s === 'broke') bh = [x - p.f * 32, P.sh - 22];
   else if (p.s === 'win') bh = [x - p.f * 34, P.sh - 30];
   else if (p.s === 'air') bh = [x - p.f * 30, P.sh - 4];
@@ -1008,6 +1009,10 @@ function drawBody(p, i, now) {
 function drawHead(p, i, now) {
   const hc = headPos(p), c = COL[i];
   let hx = hc.x, hy = hc.y, tilt = clamp((p.vx || 0) * .03, -.3, .3);
+  // bobblehead wobble
+  if (p.s === 'walk') tilt += Math.sin(p.t * .3) * .12;
+  else if (p.s === 'idle') tilt += Math.sin(now * .004 + i * 2) * .05;
+  else if (p.s === 'air') tilt += Math.sin(now * .02) * .08;
   if (p.s === 'hurt') { hx += Math.sin(p.t * 1.9) * 4; tilt += -p.f * .22; }
   if (p.s === 'broke') tilt += Math.sin(now * .012) * .25;
   if (p.s === 'win') hy += Math.sin(now * .015) * 3;
@@ -1020,6 +1025,7 @@ function drawHead(p, i, now) {
   if (sq) { ctx.fillStyle = `rgba(255,30,60,${.5 * sq})`; ctx.fillRect(-HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2); }
   if (p.s === 'ko') { ctx.fillStyle = 'rgba(20,8,40,.28)'; ctx.fillRect(-HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2); }
   ctx.restore();
+  ctx.scale(HEAD_R / 40, HEAD_R / 40);
   for (const m of p.m || []) bandaid(m.x, m.y, m.r);
   if (p.s === 'ko') {
     ctx.lineCap = 'round';
@@ -1032,7 +1038,7 @@ function drawHead(p, i, now) {
   if (p.s === 'broke' || p.s === 'ko') {
     for (let k = 0; k < 3; k++) {
       const a = now * .006 + k * 2.09;
-      star(hx + Math.cos(a) * 34, hy - HEAD_R - 8 + Math.sin(a) * 8, 7, '#ffd23f');
+      star(hx + Math.cos(a) * HEAD_R * .85, hy - HEAD_R - 8 + Math.sin(a) * 10, 8, '#ffd23f');
     }
   }
 }
@@ -1049,13 +1055,13 @@ function drawArm(p, i, now) {
   ctx.lineCap = 'round';
   // pot-lid shield
   if (p.s === 'block' || p.s === 'bstun') {
-    const lx = p.x + p.f * 44, ly = P.head + 8;
-    const gr = ctx.createRadialGradient(lx - 9, ly - 9, 3, lx, ly, 32);
+    const lx = p.x + p.f * 60, ly = P.head + 16;
+    const gr = ctx.createRadialGradient(lx - 12, ly - 12, 4, lx, ly, 46);
     gr.addColorStop(0, '#f7f9fd'); gr.addColorStop(1, '#8b93a7');
-    circle(lx, ly, 31); ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke();
-    if (p.g < 100) { circle(lx, ly, 29); ctx.fillStyle = `rgba(255,60,80,${(1 - p.g / 100) * .55})`; ctx.fill(); }
-    circle(lx, ly, 21); ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 2; ctx.stroke();
-    circle(lx + p.f * 3, ly, 6); ctx.fillStyle = '#3a3550'; ctx.fill();
+    circle(lx, ly, 45); ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke();
+    if (p.g < 100) { circle(lx, ly, 43); ctx.fillStyle = `rgba(255,60,80,${(1 - p.g / 100) * .55})`; ctx.fill(); }
+    circle(lx, ly, 31); ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 2; ctx.stroke();
+    circle(lx + p.f * 4, ly, 8); ctx.fillStyle = '#3a3550'; ctx.fill();
   }
   // knife arm
   ctx.strokeStyle = INK; ctx.lineWidth = 15; line(k.sx, k.sy, k.hx, k.hy);
@@ -1138,7 +1144,7 @@ function hudSide(i, now) {
   circle(ax, ay, 33); ctx.fillStyle = c.main; ctx.fill();
   ctx.save(); circle(ax, ay, 29); ctx.clip(); ctx.drawImage(faceImg(i), ax - 29, ay - 29, 58, 58); ctx.restore();
 }
-function bigText(text, size, y = H * .44, color = '#ffd23f') {
+function bigText(text, size, y = H * .36, color = '#ffd23f') {
   ctx.font = `${size}px Bangers, Impact, sans-serif`;
   const w = ctx.measureText(text).width; if (w > W - 80) size = Math.floor(size * (W - 80) / w);
   ctx.save(); ctx.globalAlpha = .9;
@@ -1166,17 +1172,17 @@ function drawCenter(now) {
   }
   if (ph === 'countdown') {
     const final = V.p[0].w === T.wins - 1 && V.p[1].w === T.wins - 1;
-    if (V.pt > 40) bigText(final ? 'FINAL ROUND' : `ROUND ${V.round}`, 96); else bigText('READY…', 84, H * .44, '#fff');
+    if (V.pt > 40) bigText(final ? 'FINAL ROUND' : `ROUND ${V.round}`, 96); else bigText('READY…', 84, H * .36, '#fff');
   } else if (ph === 'fight' && V.time > T.roundTime - 45) {
     const e = (T.roundTime - V.time) / 45;
     bigText('FIGHT!', Math.round(120 + 30 * (1 - e)));
   } else if (ph === 'roundEnd') {
     const e = T.roundEnd - V.pt;
     if (e < 70) bigText(V.reason === 'ko' ? 'K.O.!' : 'TIME!', 130);
-    else bigText(V.lw < 0 ? 'DRAW!' : `${nameOf(V.lw).toUpperCase()} TAKES THE ROUND`, 58, H * .42, '#fff');
+    else bigText(V.lw < 0 ? 'DRAW!' : `${nameOf(V.lw).toUpperCase()} TAKES THE ROUND`, 58, H * .34, '#fff');
   } else if (ph === 'matchEnd') {
-    bigText(`${nameOf(V.champ).toUpperCase()} WINS!`, 92, H * .38);
-    outlined(`${V.p[0].w} – ${V.p[1].w}`, W / 2, H * .38 + 56, 40, '#fff');
+    bigText(`${nameOf(V.champ).toUpperCase()} WINS!`, 92, H * .3);
+    outlined(`${V.p[0].w} – ${V.p[1].w}`, W / 2, H * .3 + 54, 40, '#fff');
   }
   // "YOU" marker
   const meIdx = role === 'guest' ? 1 : (role === 'host' || role === 'bot') ? 0 : -1;
