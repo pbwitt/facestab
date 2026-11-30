@@ -355,6 +355,8 @@ const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const REACTS = ['🔥', '😂', '😱', '🔪', '🩸', '👏', '💀', '🫣'];
 const WORDS = ['STAB!', 'SHANK!', 'POKE!', 'SKEWER!', 'OOF!', 'SCHLUNK!', 'FACE!', 'STICK!'];
 const BIG_WORDS = ['MEGA STAB!', 'FACE SHOT!', 'CRITICAL FACE!', "KEBAB'D!"];
+const FIN_WORDS = ['AGAIN!', 'AND AGAIN!', 'ONE MORE!', 'EXTRA!', 'OVERKILL!', 'STILL GOING!', 'NO MERCY!', 'FOR LUCK!'];
+const FIN = { fall: 45, time: 210, cap: 18 }; // finisher: settle frames, stab window, max face splats
 const INK = '#07040d';
 // One-tap fighters (name + face). A null face would keep whatever photo the player already picked.
 const PRESETS = [
@@ -433,6 +435,7 @@ const Snd = {
         case 'fight': this.tone(523, .12, 'square', .09); this.tone(784, .3, 'square', .09, 0, .11); break;
         case 'win': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, .22, 'square', .07, 0, i * .11)); break;
         case 'pop': this.tone(700, .07, 'sine', .07, 1300); break;
+        case 'mount': this.tone(110, .45, 'sawtooth', .12, 70); this.tone(82, .6, 'square', .06, 0, .18); break;
       }
     } catch (e) {}
   },
@@ -463,15 +466,16 @@ function resetRound(G) {
   G.p.forEach(resetFighter); G.phase = 'countdown'; G.pt = T.countdown; G.time = T.roundTime; G.lw = -1; G.reason = '';
   emit(G, { k: 'round0', r: G.round });
 }
-function newMatch(G) { G.p.forEach(p => { p.w = 0; p.m = []; }); G.round = 1; G.champ = -1; resetRound(G); }
+function newMatch(G) { G.p.forEach(p => { p.w = 0; p.m = []; }); G.round = 1; G.champ = -1; G.fin = null; resetRound(G); }
 function toWaiting(G) {
   resetFighter(G.p[0]); G.p[0].m = []; G.p[0].w = 0; G.p[1].pr = false;
-  G.phase = 'waiting'; G.champ = -1; G.lw = -1; G.reason = '';
+  G.phase = 'waiting'; G.champ = -1; G.lw = -1; G.reason = ''; G.fin = null;
 }
 
 function pose(p) {
-  const d = p.s === 'duck';
-  return { hip: p.y - (d ? 34 : 72), sh: p.y - (d ? 56 : 130), head: p.y - (d ? 76 : 180) }; // big heads: ducking tucks the head down low
+  if (p.s === 'duck') return { hip: p.y - 34, sh: p.y - 56, head: p.y - 76 }; // big heads: ducking tucks the head down low
+  if (p.s === 'mount') return { hip: p.y - 46, sh: p.y - 104, head: p.y - 154 }; // kneeling on a downed opponent
+  return { hip: p.y - 72, sh: p.y - 130, head: p.y - 180 };
 }
 function headPos(p) { return { x: p.x, y: pose(p).head }; }
 function knife(p) {
@@ -481,6 +485,14 @@ function knife(p) {
     case 'stab': case 'lunge': ang = p.a ? .62 : -.38; reach = 26 + 52 * p.e; break;
     case 'charge': { const k = Math.min(1, p.c / T.lunge.min); ang = .15 - .35 * k; reach = 20 - 16 * k; break; }
     case 'win': ang = -1.35; reach = 44; break;
+    case 'mount': {
+      const c = p.c;
+      if (!c) { ang = -1.5; reach = 40; }
+      else if (c <= 5) { const k = c / 5; ang = -1.5 - .5 * k; reach = 40 + 4 * k; }
+      else if (c <= 8) { const k = (c - 5) / 3; ang = -2 + 2.78 * k; reach = 44 + 18 * k; }
+      else { const k = (c - 8) / 7; ang = .78 - 2.28 * k; reach = 62 - 22 * k; }
+      break;
+    }
     case 'hurt': case 'broke': case 'ko': ang = 1.0; reach = 26; break;
     case 'block': case 'bstun': ang = .9; reach = 22; break;
     default: ang = .5; reach = 30;
@@ -566,10 +578,11 @@ function upd(G, i, inp, live) {
   me.y += me.vy; me.x += me.vx;
   if (me.y >= FLOOR) { me.y = FLOOR; if (me.vy > 0) { me.vy = 0; if (me.s === 'air') setS(me, 'idle'); } }
   me.x = clamp(me.x, XMIN, XMAX);
-  if (me.s === 'ko') me.x = me.f < 0 ? Math.min(me.x, W - 250) : Math.max(me.x, 250); // keep the fallen face on screen
+  if (me.s === 'ko') me.x = me.f < 0 ? Math.min(me.x, W - 300) : Math.max(me.x, 300); // keep the fallen face on screen
 }
 
 function separate(a, b) {
+  if (a.s === 'ko' || b.s === 'ko') return; // you can stand over a downed fighter
   const dx = b.x - a.x;
   if (Math.abs(dx) >= T.sep || Math.abs(a.y - b.y) >= 140) return;
   const s = dx >= 0 ? 1 : -1, mid = (a.x + b.x) / 2;
@@ -633,6 +646,42 @@ function endRound(G, w, reason) {
   G.phase = 'roundEnd'; G.pt = T.roundEnd; G.lw = w; G.reason = reason;
   if (w >= 0) G.p[w].w++;
   emit(G, { k: 'rend', w, r: reason });
+  if (w >= 0 && G.p[w].w >= T.wins) { // match decided: the winner gets a finisher
+    const l = G.p[1 - w];
+    if (l.s !== 'ko') { setS(l, 'ko'); l.vy = -7; l.vx = -l.f * 4; }
+    G.phase = 'finish'; G.champ = w; G.fin = { w, stage: 'fall', t: 0, n: 0 };
+  }
+}
+function finishStep(G, ins) {
+  const F = G.fin, w = G.p[F.w], l = G.p[1 - F.w], inp = ins[F.w] || NOIN;
+  F.t++;
+  if (w.pn < 0) w.pn = inp.n;
+  const pressed = inp.n !== w.pn; w.pn = inp.n;
+  upd(G, l.i, ins[l.i] || NOIN, false); // the loser keeps sliding and settling
+  const hx = l.x - l.f * 179, tx = hx + l.f * 85; // downed head, and where to kneel
+  if (F.stage === 'fall') {
+    upd(G, w.i, inp, false);
+    if (F.t >= FIN.fall && w.y >= FLOOR) { F.stage = 'walk'; F.t = 0; }
+  } else if (F.stage === 'walk') {
+    w.t++; const d = tx - w.x;
+    if (Math.abs(d) <= 6) { w.x = tx; w.vx = 0; w.f = -l.f; setS(w, 'mount'); F.stage = 'stab'; F.t = 0; emit(G, { k: 'mount', p: w.i }); }
+    else { w.f = d > 0 ? 1 : -1; w.vx = w.f * 5; w.x += w.vx; if (w.s !== 'walk') setS(w, 'walk'); }
+  } else if (F.stage === 'stab') {
+    w.t++;
+    const over = F.t >= FIN.time;
+    if (pressed && !over && (w.c === 0 || w.c > 8)) w.c = 1;
+    if (w.c > 0) {
+      w.c++;
+      if (w.c === 6) emit(G, { k: 'swing', p: w.i });
+      if (w.c === 8) {
+        F.n++; l.fl = 10; G.freeze = 3;
+        if (l.m.length < FIN.cap) l.m.push({ x: Math.round(rand(-22, 22)), y: Math.round(rand(-22, 22)), r: Math.round(rand(-80, 80)) });
+        emit(G, { k: 'fin', p: l.i, x: Math.round(hx), y: FLOOR - 22, n: F.n, w: Math.floor(Math.random() * FIN_WORDS.length) });
+      }
+      if (w.c >= 15) w.c = 0;
+    }
+    if (over && (w.c === 0 || w.c > 8)) { F.stage = 'done'; w.c = 0; setS(w, 'win'); G.phase = 'matchEnd'; emit(G, { k: 'match', w: F.w, n: F.n }); }
+  }
 }
 function timeUp(G) { const [a, b] = G.p; endRound(G, a.hp > b.hp ? 0 : b.hp > a.hp ? 1 : -1, 'time'); }
 function afterRound(G) {
@@ -652,6 +701,7 @@ function winPose(G) {
 function step(G, ins) {
   G.frame++;
   if (G.freeze > 0) { G.freeze--; return; }
+  if (G.phase === 'finish') { finishStep(G, ins); return; }
   if (G.phase === 'countdown') { if (--G.pt <= 0) { G.phase = 'fight'; emit(G, { k: 'fight' }); } }
   else if (G.phase === 'fight') { if (--G.time <= 0) { G.time = 0; timeUp(G); } }
   else if (G.phase === 'roundEnd') { if (--G.pt <= 0) afterRound(G); }
@@ -671,6 +721,7 @@ function botThink(G) {
   const me = G.p[1], op = G.p[0], f = G.frame;
   const d = op.x - me.x, ad = Math.abs(d), tw = d > 0 ? 'r' : 'l', aw = d > 0 ? 'l' : 'r';
   const inp = { l: 0, r: 0, u: 0, d: 0, a: 0, b: 0, n: bot.n };
+  if (G.phase === 'finish') { if (G.fin && G.fin.w === 1 && G.fin.stage === 'stab' && f % 12 === 0) bot.n++; inp.n = bot.n; return inp; }
   if (G.phase !== 'fight') { bot.mode = 'idle'; bot.until = 0; return inp; }
   if (f >= bot.until) {
     const threat = ad < 260 && (op.s === 'charge' || (op.s === 'stab' && !op.a && op.t < 4) || op.s === 'lunge');
@@ -1015,6 +1066,12 @@ function onEvent(e) {
     case 'round0': Snd.play('bell'); if (e.r === 1) { stains.length = 0; markSeen.clear(); } break;
     case 'fight': Snd.play('fight'); break;
     case 'match': Snd.play('win'); hype = 1; break;
+    case 'mount': Snd.play('mount'); shake(5); hype = 1; break;
+    case 'fin':
+      burst(e.x, e.y - 40, FIN_WORDS[e.w % FIN_WORDS.length], e.n % 5 === 0);
+      bloodSpray(e.x, e.y - 8, 9, 1); bloodSpray(e.x, e.y - 8, 9, -1);
+      shake(6); hype = 1; Snd.play(e.n % 5 === 0 ? 'hitBig' : 'hit');
+      break;
   }
 }
 let lastEv = 0, evPrimed = false;
@@ -1036,6 +1093,10 @@ function legs(p, P) {
   ctx.beginPath();
   if (p.s === 'duck') {
     for (const s of [-1, 1]) { ctx.moveTo(x + s * 10, P.hip); ctx.lineTo(x + s * 10 + f * 20, y - 22); ctx.lineTo(x + s * 12, y - 4); feet.push([x + s * 12, y - 4]); }
+  } else if (p.s === 'mount') {
+    for (const [s, kx, fx2] of [[1, x + f * 26, x - f * 4], [-1, x - f * 22, x - f * 50]]) {
+      ctx.moveTo(x + s * f * 8, P.hip); ctx.lineTo(kx, y - 8); ctx.lineTo(fx2, y - 4); feet.push([fx2, y - 4]);
+    }
   } else if (p.y < FLOOR - 2 && p.s !== 'ko') {
     for (const s of [-1, 1]) { ctx.moveTo(x + s * 9, P.hip); ctx.lineTo(x + s * 8 + f * 16, P.hip + 30); ctx.lineTo(x + s * 12 - f * 4, y - 8); feet.push([x + s * 12 - f * 4, y - 8]); }
   } else {
@@ -1069,6 +1130,7 @@ function drawBody(p, i, now) {
   if (p.s === 'block' || p.s === 'bstun') bh = [x + p.f * 52, P.head + 26];
   else if (p.s === 'hurt' || p.s === 'broke') bh = [x - p.f * 32, P.sh - 22];
   else if (p.s === 'win') bh = [x - p.f * 34, P.sh - 30];
+  else if (p.s === 'mount') bh = [x + p.f * 40, p.y - 26];
   else if (p.s === 'air') bh = [x - p.f * 30, P.sh - 4];
   else bh = [x - p.f * 22 + Math.sin(p.t * .3) * (p.s === 'walk' ? 6 : 0), P.hip - 6];
   ctx.strokeStyle = INK; ctx.lineWidth = 15; line(x - p.f * 12, P.sh + 6, bh[0], bh[1]);
@@ -1095,6 +1157,7 @@ function drawHead(p, i, now) {
   if (p.s === 'hurt') { hx += Math.sin(p.t * 1.9) * 4; tilt += -p.f * .22; }
   if (p.s === 'broke') tilt += Math.sin(now * .012) * .25;
   if (p.s === 'win') hy += Math.sin(now * .015) * 3;
+  if (p.s === 'mount' && p.c > 5 && p.c < 11) { hy += 6; tilt += p.f * .18; }
   const sq = p.fl > 0 ? p.fl / 14 : 0;
   ctx.save(); ctx.translate(hx, hy); ctx.rotate(tilt); ctx.scale(1 + sq * .12, 1 - sq * .1);
   circle(0, 0, HEAD_R + 4); ctx.fillStyle = INK; ctx.fill();
@@ -1242,6 +1305,7 @@ function drawHUD(now) {
 }
 function drawCenter(now) {
   const ph = V.phase;
+  const meIdx = role === 'guest' ? 1 : (role === 'host' || role === 'bot') ? 0 : -1;
   if (ph === 'waiting') {
     const a = .6 + .4 * Math.sin(now * .004);
     ctx.save(); ctx.globalAlpha = a;
@@ -1259,12 +1323,23 @@ function drawCenter(now) {
     const e = T.roundEnd - V.pt;
     if (e < 70) bigText(V.reason === 'ko' ? 'K.O.!' : 'TIME!', 130);
     else bigText(V.lw < 0 ? 'DRAW!' : `${nameOf(V.lw).toUpperCase()} TAKES THE ROUND`, 58, H * .34, '#fff');
+  } else if (ph === 'finish' && V.fin) {
+    const F = V.fin, mine = role === 'local' || meIdx === F.w;
+    if (F.stage === 'fall') bigText(V.reason === 'ko' ? 'K.O.!' : 'TIME!', 130);
+    else if (F.stage === 'walk') bigText('NOT DONE YET…', 72, H * .3, '#fff');
+    else if (F.stage === 'stab') {
+      if (F.n) bigText(`x${F.n}`, 100, H * .34); else bigText(mine ? 'MASH STAB!' : 'OVERKILL TIME', 76, H * .34);
+      outlined(mine ? (role === 'local' ? `MASH STAB, ${nameOf(F.w).toUpperCase()}!` : 'MASH STAB!') : `${nameOf(F.w).toUpperCase()} ISN'T FINISHED`, W / 2, H * .34 + 40, 28, '#fff');
+      const left = clamp(1 - F.t / FIN.time, 0, 1), bw = 300, bx = W / 2 - bw / 2, by = H * .34 + 52;
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by, bw, 10);
+      ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, bw * left, 10);
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeRect(bx, by, bw, 10);
+    }
   } else if (ph === 'matchEnd') {
     bigText(`${nameOf(V.champ).toUpperCase()} WINS!`, 92, H * .3);
-    outlined(`${V.p[0].w} – ${V.p[1].w}`, W / 2, H * .3 + 54, 40, '#fff');
+    outlined(`${V.p[0].w} – ${V.p[1].w}` + (V.fin && V.fin.n ? `  ·  ${V.fin.n} BONUS STAB${V.fin.n === 1 ? '' : 'S'}` : ''), W / 2, H * .3 + 54, 36, '#fff');
   }
   // "YOU" marker
-  const meIdx = role === 'guest' ? 1 : (role === 'host' || role === 'bot') ? 0 : -1;
   if (meIdx >= 0 && V.p[meIdx].pr && (ph === 'countdown' || ph === 'waiting')) {
     const p = V.p[meIdx], hy = pose(p).head - HEAD_R - 26 + Math.sin(now * .008) * 4;
     outlined('YOU', p.x, hy - 10, 24, '#ffd23f', 'center', 5);
@@ -1423,7 +1498,7 @@ function send(cl, m) { try { if (cl.conn.open) cl.conn.send(m); } catch (e) {} }
 function broadcast(m, except) { for (const cl of clients) if (cl !== except && cl.role) send(cl, m); }
 function snap() {
   return { t: 's', q: ++snapQ, ph: G.phase, pt: G.pt, tm: G.time, rd: G.round, ch: G.champ, lw: G.lw, rs: G.reason, sc: specN,
-    ev: G.ev.filter(e => e.fr >= G.frame - 60),
+    fn: G.fin || null, ev: G.ev.filter(e => e.fr >= G.frame - 60),
     p: G.p.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, vx: Math.round(p.vx * 10) / 10, f: p.f, hp: p.hp, g: Math.round(p.g),
       s: p.s, t: p.t, e: Math.round(p.e * 100) / 100, c: p.c, fl: p.fl, w: p.w, pr: p.pr, a: p.a, m: p.m })) };
 }
@@ -1569,7 +1644,7 @@ function applySnap(s) {
   lastQ = s.q;
   const first = !V;
   if (first) V = { p: [{}, {}] };
-  Object.assign(V, { phase: s.ph, pt: s.pt, time: s.tm, round: s.rd, champ: s.ch, lw: s.lw, reason: s.rs });
+  Object.assign(V, { phase: s.ph, pt: s.pt, time: s.tm, round: s.rd, champ: s.ch, lw: s.lw, reason: s.rs, fin: s.fn && typeof s.fn === 'object' ? s.fn : null });
   for (let i = 0; i < 2; i++) {
     const n = s.p[i], v = V.p[i]; if (!n) continue;
     const jump = first || !v.pr || v.x == null || Math.abs(n.x - v.x) > 160 || Math.abs(n.y - v.y) > 220;
