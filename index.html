@@ -6,6 +6,12 @@
 <title>FaceStab: online face-stabbing duels</title>
 <meta name="description" content="FaceStab is a two-player online cartoon duel. Send a friend a link, put your face on your fighter and go for the face. Anyone with the watch link can spectate live.">
 <meta name="theme-color" content="#140e22">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FaceStab">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta property="og:title" content="FaceStab">
 <meta property="og:description" content="Two friends. Two knives. Aim for the face. Online 1v1 with live spectators.">
 <meta property="og:type" content="website">
@@ -112,10 +118,12 @@ kbd{font:700 12px/1 ui-monospace,Menlo,monospace;background:#0e0818;border:2px s
 .foot{color:var(--muted);font-size:13px;text-align:center;margin-top:30px}
 
 /* ---------- game ---------- */
-#game{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;--reserve:150px}
+#game{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;--reserve:150px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.ingame{overflow:hidden;overscroll-behavior:none}
+#game .ovcard{touch-action:pan-y}
 .topbar{
   display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
-  padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));
+  padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));padding-top:max(8px,env(safe-area-inset-top));
   background:#0d0817;border-bottom:3px solid var(--black);flex:0 0 auto;
 }
 .tb{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -145,7 +153,7 @@ kbd{font:700 12px/1 ui-monospace,Menlo,monospace;background:#0e0818;border:2px s
 .linkrow input{flex:1 1 auto;min-width:0;background:#120b1f;color:var(--ink);border:2px solid rgba(255,255,255,.16);border-radius:10px;padding:9px 10px;font:600 13px ui-monospace,Menlo,monospace}
 .below{flex:0 0 auto}
 .keys{color:var(--muted);font-size:13px;text-align:center;margin:0;padding:0 12px 12px}
-.touch{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:4px 16px calc(12px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none;touch-action:none}
+.touch{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:4px max(16px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));user-select:none;-webkit-user-select:none;touch-action:none}
 .pad{display:grid;grid-template-columns:repeat(3,60px);grid-template-rows:repeat(2,60px);gap:6px}
 .pad [data-k=u]{grid-column:2;grid-row:1}.pad [data-k=l]{grid-column:1;grid-row:2}
 .pad [data-k=d]{grid-column:2;grid-row:2}.pad [data-k=r]{grid-column:3;grid-row:2}
@@ -271,6 +279,7 @@ body.touchmode .stagewrap{align-items:flex-start}
           <li><kbd>Shift</kbd> or <kbd>K</kbd> blocks with a pot lid. Blocking wears down your guard, and a broken guard leaves you dizzy.</li>
           <li><kbd>L</kbd> or <kbd>F</kbd> throws a <b>ninja star</b> at face height. You carry 3 and they recharge. Pot lids block them and ducking dodges them.</li>
           <li>Down to 30 health? Get up close, hold <kbd>↓</kbd> and stab for a <b>Dick Twist</b>: three painful twists that can't be blocked. Once per round.</li>
+          <li>Win the match and you get a finisher: mash <b>stab</b> to keep stabbing, or hit <b>star</b> to bring out the gasoline.</li>
           <li>Only face hits count. Ducking dodges standing stabs. Jump-stabs hit duckers. Jump over a blocker to stab the back of their head.</li>
           <li>Best of 3 rounds, 60 seconds each. On phones you get touch buttons (turn sideways for a bigger arena).</li>
           <li>Same keyboard: P1 <kbd>WASD</kbd> + <kbd>E</kbd> stab / <kbd>Q</kbd> block / <kbd>F</kbd> star. P2 <kbd>IJKL</kbd> or arrows + <kbd>U</kbd> stab / <kbd>O</kbd> block / <kbd>H</kbd> star.</li>
@@ -293,6 +302,7 @@ body.touchmode .stagewrap{align-items:flex-start}
     </div>
     <div class="tb">
       <button id="btnInvite" class="mini y" type="button" hidden>Invite</button>
+      <button id="btnFull" class="mini" type="button" aria-label="Full screen" hidden>⛶</button>
       <button id="btnMute" class="mini" type="button" aria-label="Toggle sound">🔊</button>
       <button id="btnLeave" class="mini" type="button">Leave</button>
     </div>
@@ -449,6 +459,10 @@ const Snd = {
         case 'fight': this.tone(523, .12, 'square', .09); this.tone(784, .3, 'square', .09, 0, .11); break;
         case 'win': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, .22, 'square', .07, 0, i * .11)); break;
         case 'pop': this.tone(700, .07, 'sine', .07, 1300); break;
+        case 'glug': [0, .12, .24].forEach(d => this.tone(230, .1, 'sine', .14, 120, d)); break;
+        case 'strike': this.noise(.18, .35, 7000, 2500); break;
+        case 'fire': this.noise(1.4, .5, 420, 90); this.tone(70, .9, 'sawtooth', .16, 35); break;
+        case 'crackle': this.noise(.06, .2, 3500, 1500); break;
         case 'throw': this.noise(.1, .25, 5000, 1800); this.tone(1600, .05, 'triangle', .04, 900); break;
         case 'squeak': this.tone(380, .35, 'square', .07, 1500); this.tone(500, .3, 'sine', .06, 1900, .05); break;
         case 'squeak1': case 'squeak2': case 'squeak3': { const n = +k.slice(-1); this.tone(500 + n * 220, .22, 'square', .07, 1300 + n * 400); break; }
@@ -467,7 +481,7 @@ const NOIN = { l: 0, r: 0, u: 0, d: 0, a: 0, b: 0, n: 0, t: 0 };
 
 function mkF(i) {
   return { i, x: i ? 660 : 300, y: FLOOR, vx: 0, vy: 0, f: i ? -1 : 1, hp: 100, g: T.gMax, s: 'idle', t: 0, e: 0, c: 0,
-    fl: 0, w: 0, pr: true, a: false, au: false, m: [], hd: false, dg: false, pn: -1, stun: 0, pw: 0, lv: 0, tn: -1, am: T.star.max, ar: 0, tw: false };
+    fl: 0, w: 0, pr: true, a: false, au: false, m: [], hd: false, dg: false, pn: -1, stun: 0, pw: 0, lv: 0, tn: -1, am: T.star.max, ar: 0, tw: false, bn: 0 };
 }
 function mkGame() {
   return { p: [mkF(0), mkF(1)], phase: 'countdown', pt: T.countdown, time: T.roundTime, round: 1, frame: 0,
@@ -477,7 +491,7 @@ function setS(p, s) { p.s = s; p.t = 0; if (s !== 'stab' && s !== 'lunge') p.e =
 function emit(G, e) { e.id = ++G.evId; e.fr = G.frame; G.ev.push(e); if (G.ev.length > 30) G.ev.shift(); }
 function resetFighter(p) {
   p.x = p.i ? 660 : 300; p.y = FLOOR; p.vx = p.vy = 0; p.f = p.i ? -1 : 1; p.hp = 100; p.g = T.gMax;
-  setS(p, 'idle'); p.fl = 0; p.hd = p.dg = false; p.a = false; p.am = T.star.max; p.ar = 0; p.tw = false;
+  setS(p, 'idle'); p.fl = 0; p.hd = p.dg = false; p.a = false; p.am = T.star.max; p.ar = 0; p.tw = false; p.bn = 0;
 }
 function resetRound(G) {
   G.p.forEach(resetFighter); G.stars = []; G.phase = 'countdown'; G.pt = T.countdown; G.time = T.roundTime; G.lw = -1; G.reason = '';
@@ -763,18 +777,27 @@ function finishStep(G, ins) {
   F.t++;
   if (w.pn < 0) w.pn = inp.n;
   const pressed = inp.n !== w.pn; w.pn = inp.n;
+  if (w.tn < 0) w.tn = inp.t || 0;
+  const pressedT = (inp.t || 0) !== w.tn; w.tn = inp.t || 0; // STAR = gasoline finisher
   upd(G, l.i, ins[l.i] || NOIN, false); // the loser keeps sliding and settling
   const hx = l.x - l.f * 179, tx = hx + l.f * 85; // downed head, and where to kneel
   if (F.stage === 'fall') {
+    if (pressedT) F.q = 1;
     upd(G, w.i, inp, false);
     if (F.t >= FIN.fall && w.y >= FLOOR) { F.stage = 'walk'; F.t = 0; }
   } else if (F.stage === 'walk') {
+    if (pressedT) F.q = 1;
     w.t++; const d = tx - w.x;
-    if (Math.abs(d) <= 6) { w.x = tx; w.vx = 0; w.f = -l.f; setS(w, 'mount'); F.stage = 'stab'; F.t = 0; emit(G, { k: 'mount', p: w.i }); }
+    if (Math.abs(d) <= 6) {
+      w.x = tx; w.vx = 0; w.f = -l.f;
+      if (F.q) startGas(G, F, w);
+      else { setS(w, 'mount'); F.stage = 'stab'; F.t = 0; emit(G, { k: 'mount', p: w.i }); }
+    }
     else { w.f = d > 0 ? 1 : -1; w.vx = w.f * 5; w.x += w.vx; if (w.s !== 'walk') setS(w, 'walk'); }
   } else if (F.stage === 'stab') {
     w.t++;
     const over = F.t >= FIN.time;
+    if (pressedT && !over && (w.c === 0 || w.c > 8)) { startGas(G, F, w); return; }
     if (pressed && !over && (w.c === 0 || w.c > 8)) w.c = 1;
     if (w.c > 0) {
       w.c++;
@@ -787,7 +810,30 @@ function finishStep(G, ins) {
       if (w.c >= 15) w.c = 0;
     }
     if (over && (w.c === 0 || w.c > 8)) { F.stage = 'done'; w.c = 0; setS(w, 'win'); G.phase = 'matchEnd'; emit(G, { k: 'match', w: F.w, n: F.n }); }
+  } else if (F.stage === 'gas') gasStep(G, F, w, l);
+}
+// Gasoline finisher timeline (frames): 0-18 stand up, 18-88 pour, 88-120 step clear,
+// 120-138 strike a match, 138-150 flick it, 150+ burn, 330 match over.
+const GAS = { pour: 18, step: 88, strike: 120, flick: 138, ignite: 150, end: 330 };
+function startGas(G, F, w) { F.stage = 'gas'; F.t = 0; F.gas = 1; w.c = 0; w.vx = 0; setS(w, 'gas'); emit(G, { k: 'gas', p: w.i }); }
+function gasStep(G, F, w, l) {
+  const t = F.t, hx = l.x - l.f * 179, mid = l.x - l.f * 90;
+  if (t === 34 || t === 64) emit(G, { k: 'glug', x: Math.round(w.x + w.f * 50), y: FLOOR - 150 });
+  if (t === GAS.step) {
+    const feetSide = l.x + l.f * 70, headSide = hx - l.f * 80;
+    F.gx = Math.round(feetSide > XMIN + 10 && feetSide < XMAX - 10 ? feetSide : headSide);
+    emit(G, { k: 'toss', p: w.i });
   }
+  if (t > GAS.step && t < GAS.strike) {
+    const d = F.gx - w.x;
+    if (Math.abs(d) > 4) { w.f = d > 0 ? 1 : -1; w.x += w.f * Math.min(5, Math.abs(d)); if (w.s !== 'walk') setS(w, 'walk'); }
+    else if (w.s !== 'gas') setS(w, 'gas');
+  }
+  if (t === GAS.strike) { if (F.gx != null) w.x = F.gx; setS(w, 'gas'); w.f = mid > w.x ? 1 : -1; emit(G, { k: 'strike', p: w.i }); }
+  if (t === GAS.ignite) emit(G, { k: 'ignite', p: l.i, x: Math.round(mid), y: FLOOR - 30 });
+  if (t >= GAS.ignite) { l.bn = Math.min(1, (t - GAS.ignite) / 110); if (t % 24 === 6) emit(G, { k: 'crackle' }); }
+  if (t === GAS.ignite + 16) setS(w, 'win');
+  if (t >= GAS.end) { F.stage = 'done'; setS(w, 'win'); G.phase = 'matchEnd'; emit(G, { k: 'match', w: F.w, n: F.n }); }
 }
 function timeUp(G) { const [a, b] = G.p; endRound(G, a.hp > b.hp ? 0 : b.hp > a.hp ? 1 : -1, 'time'); }
 function afterRound(G) {
@@ -828,7 +874,11 @@ function botThink(G) {
   const me = G.p[1], op = G.p[0], f = G.frame;
   const d = op.x - me.x, ad = Math.abs(d), tw = d > 0 ? 'r' : 'l', aw = d > 0 ? 'l' : 'r';
   const inp = { l: 0, r: 0, u: 0, d: 0, a: 0, b: 0, n: bot.n, t: bot.tn };
-  if (G.phase === 'finish') { if (G.fin && G.fin.w === 1 && G.fin.stage === 'stab' && f % 12 === 0) bot.n++; inp.n = bot.n; return inp; }
+  if (G.phase === 'finish') {
+    const F = G.fin;
+    if (F && F.w === 1 && F.stage === 'stab') { if (F.t === 15 && Math.random() < .5) bot.tn++; else if (f % 12 === 0) bot.n++; }
+    inp.n = bot.n; inp.t = bot.tn; return inp;
+  }
   if (G.phase !== 'fight') { bot.mode = 'idle'; bot.until = 0; return inp; }
   if (f >= bot.until) {
     const threat = ad < 260 && (op.s === 'charge' || (op.s === 'stab' && !op.a && op.t < 4) || op.s === 'lunge');
@@ -1125,6 +1175,77 @@ function addStain(x, y, r) {
   stains.push({ x: clamp(x, 0, W), y, rx: r * rand(1.7, 2.8), ry: r * rand(.5, .85) });
   if (stains.length > 160) stains.shift();
 }
+function jerrycan(x, y, rot, f) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(f, 1);
+  ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.fillStyle = '#d72631'; rr(ctx, -6, -8, 36, 42, 6); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = 2; line(0, 2, 24, 28); line(24, 2, 0, 28);
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.fillStyle = '#a81c26'; rr(ctx, -2, -17, 16, 11, 3); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#2b2540'; ctx.beginPath(); ctx.moveTo(22, -8); ctx.lineTo(34, -21); ctx.lineTo(39, -16); ctx.lineTo(29, -6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function matchFlame(x, y, now, size = 1) {
+  const fl = 1 + Math.sin(now * .05) * .15;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgba(255,170,40,.9)'; ctx.beginPath(); ctx.ellipse(x, y - 6 * size, 5 * size, 10 * size * fl, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,245,170,.95)'; ctx.beginPath(); ctx.ellipse(x, y - 4 * size, 2.5 * size, 5 * size * fl, 0, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawGasProps(p, now) {
+  const t = V.fin.t, f = p.f, P = pose(p), l = V.p[1 - V.fin.w];
+  if (t < GAS.step) { // pour the can over the body
+    const tilt = (t < GAS.pour ? t / GAS.pour * .9 : .9 + Math.sin(now * .02) * .08) * f;
+    const hx = p.x + f * 42, hy = P.sh + 10;
+    if (t >= GAS.pour) {
+      const c = Math.cos(tilt), s = Math.sin(tilt), lx = 38 * f, ly = -18;
+      const sx = hx + lx * c - ly * s, sy = hy + lx * s + ly * c, ey = FLOOR - 30;
+      ctx.strokeStyle = 'rgba(232,197,71,.85)'; ctx.lineCap = 'round'; ctx.lineWidth = 5 + Math.sin(now * .04);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + f * 14, sy + 30, sx + f * 10 + Math.sin(now * .03) * 3, ey); ctx.stroke();
+      if (Math.random() < .5) fx.push({ k: 'spark', x: sx + f * 10, y: ey, vx: rand(-2, 2), vy: rand(-3, -1), life: 0, max: rand(10, 18), c: 'rgba(232,197,71,.9)', r: rand(1.5, 3) });
+    }
+    jerrycan(hx, hy, tilt, f);
+  } else if (t < GAS.step + 18) { // toss the empty can
+    const u = (t - GAS.step) / 18;
+    jerrycan(p.x - f * (30 + u * 260), P.sh - 70 * Math.sin(u * Math.PI) + u * 60, u * 7 * f, f);
+  }
+  if (t >= GAS.strike && t < GAS.flick) { // lit match in hand
+    const hx = p.x + f * 28, hy = P.sh - 22;
+    ctx.strokeStyle = '#c9a26b'; ctx.lineWidth = 3; line(hx, hy, hx + f * 6, hy - 14);
+    if (t > GAS.strike + 5) matchFlame(hx + f * 6, hy - 14, now);
+  } else if (t >= GAS.flick && t < GAS.ignite && l) { // flick it at the body
+    const u = (t - GAS.flick) / (GAS.ignite - GAS.flick), sx = p.x + f * 34, sy = P.sh - 36, tx = l.x - l.f * 90, ty = FLOOR - 30;
+    const mx = sx + (tx - sx) * u, my = sy + (ty - sy) * u - Math.sin(u * Math.PI) * 70;
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(u * 9); ctx.strokeStyle = '#c9a26b'; ctx.lineWidth = 3; line(-6, 0, 6, 0); ctx.restore();
+    matchFlame(mx, my, now, .9);
+  }
+}
+function drawGasPuddle() {
+  const F = V.fin; if (!F || !F.gas || F.stage !== 'gas') return;
+  const l = V.p[1 - F.w]; if (!l || !l.pr) return;
+  const a = F.t < GAS.pour ? 0 : F.t < GAS.ignite ? Math.min(1, (F.t - GAS.pour) / 60) : Math.max(0, 1 - (F.t - GAS.ignite) / 70);
+  if (a <= 0) return;
+  const cx = l.x - l.f * 90;
+  ctx.fillStyle = `rgba(214,176,52,${.55 * a})`; ctx.beginPath(); ctx.ellipse(cx, FLOOR + 4, 40 + 90 * a, 9 + 7 * a, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = `rgba(255,255,255,${.35 * a})`; ctx.beginPath(); ctx.ellipse(cx - 30 * a, FLOOR + 1, 30 * a, 3, 0, 0, 7); ctx.fill();
+}
+function drawFire(k) {
+  const F = V.fin; if (!F) return;
+  const l = V.p[1 - F.w]; if (!l || !l.pr) return;
+  const burning = F.stage === 'gas' && F.t >= GAS.ignite, smolder = !burning && (l.bn || 0) > 0;
+  if (!burning && !smolder) return;
+  const x0 = l.x, x1 = l.x - l.f * 179, y0 = FLOOR - 8, y1 = FLOOR - 26;
+  const n = burning ? Math.round(4 * k) + 1 : (Math.random() < .3 * k ? 1 : 0);
+  for (let j = 0; j < n; j++) {
+    const u = Math.random(), px = x0 + (x1 - x0) * u + rand(-16, 16), py = y0 + (y1 - y0) * u - rand(0, 30);
+    if (burning) fx.push({ k: 'flame', x: px, y: py, vx: rand(-.4, .4), vy: rand(-3.8, -1.8), r: rand(10, 24), life: 0, max: rand(26, 48) });
+    if (Math.random() < (burning ? .3 : 1)) fx.push({ k: 'smoke', x: px, y: py - 30, vx: rand(-.3, .5), vy: rand(-1.6, -.8), r: rand(8, 16), life: 0, max: rand(60, 100) });
+  }
+  if (burning) {
+    const cx = (x0 + x1) / 2, g = ctx.createRadialGradient(cx, FLOOR - 40, 10, cx, FLOOR - 40, 240);
+    g.addColorStop(0, 'rgba(255,150,50,.35)'); g.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(cx - 250, FLOOR - 280, 500, 330); ctx.restore();
+  }
+}
 function drawStains() {
   for (const st of stains) {
     ctx.fillStyle = '#5e0010'; ctx.beginPath(); ctx.ellipse(st.x, st.y + .8, st.rx + 1, st.ry + .8, 0, 0, 7); ctx.fill();
@@ -1187,6 +1308,12 @@ function onEvent(e) {
       break;
     case 'sblock': case 'sclash': burst(e.x, e.y, 'CLINK!', 0, 'grey'); sparks(e.x, e.y, 10, ['#fff', '#ffd23f']); Snd.play('block'); break;
     case 'twist': burst(clamp(e.x, 200, W - 200), FLOOR - 296, 'DICK TWIST!', 1); shake(10); hype = 1; flashAmt = .35; Snd.play('squeak'); break;
+    case 'gas': Snd.play('whiff'); break;
+    case 'glug': floatText(e.x, e.y, 'GLUG GLUG', '#e8c547', 30); Snd.play('glug'); break;
+    case 'toss': Snd.play('whiff'); break;
+    case 'strike': Snd.play('strike'); break;
+    case 'ignite': burst(e.x, e.y - 90, 'WHOOMP!', 1); shake(18); flashAmt = .6; hype = 1; Snd.play('fire'); break;
+    case 'crackle': Snd.play('crackle'); break;
     case 'twtick':
       burst(clamp(e.x + (e.n % 2 ? 120 : -120), 110, W - 110), FLOOR - 250, TWIST_WORDS[(e.n - 1) % TWIST_WORDS.length], e.n === 3);
       floatText(clamp(e.x + (e.n % 2 ? 120 : -120), 110, W - 110), FLOOR - 190, '-' + e.d, '#ff4d5e'); shake(6 + e.n * 2); hype = 1; Snd.play('squeak' + e.n);
@@ -1281,6 +1408,7 @@ function drawBody(p, i, now) {
   else if (p.s === 'twist') bh = [x + p.f * 86 + Math.cos(now * .03) * 3, p.y - 76 + Math.sin(now * .03) * 3];
   else if (p.s === 'twisted') bh = [x + p.f * 12, P.hip + 14];
   else if (p.s === 'throw') bh = p.t < 5 ? [x - p.f * 36, P.sh - 26] : [x + p.f * 50, P.head + 26];
+  else if (p.s === 'gas') { const gt = V && V.fin ? V.fin.t : 0; bh = gt < GAS.step ? [x + p.f * 42, P.sh + 10] : gt >= GAS.strike && gt < GAS.flick + 4 ? [x + p.f * 28, P.sh - 22] : [x - p.f * 22, P.hip - 6]; }
   else if (p.s === 'air') bh = [x - p.f * 30, P.sh - 4];
   else bh = [x - p.f * 22 + Math.sin(p.t * .3) * (p.s === 'walk' ? 6 : 0), P.hip - 6];
   ctx.strokeStyle = INK; ctx.lineWidth = 15; line(x - p.f * 12, P.sh + 6, bh[0], bh[1]);
@@ -1291,6 +1419,7 @@ function drawBody(p, i, now) {
   ctx.fillStyle = c.main; ctx.strokeStyle = INK; ctx.lineWidth = 4;
   rr(ctx, x - 26, top, 52, bot - top, 14); ctx.fill(); ctx.stroke();
   ctx.fillStyle = c.dark; ctx.fillRect(x - 23, P.hip - 4, 46, 8);
+  if (p.bn) { ctx.fillStyle = `rgba(30,16,10,${.8 * p.bn})`; rr(ctx, x - 26, top, 52, bot - top, 14); ctx.fill(); }
   ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = '24px Bangers, Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(i ? '2' : '1', x + p.f * 3, (top + P.hip) / 2 + 2);
   // head
@@ -1318,6 +1447,7 @@ function drawHead(p, i, now) {
   ctx.drawImage(faceImg(i), -HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2);
   if (p.m && p.m.length) { ctx.save(); ctx.scale(HEAD_R / 40, HEAD_R / 40); for (const m of p.m) bloodSplat(m, i, now); ctx.restore(); }
   if (sq) { ctx.fillStyle = `rgba(255,30,60,${.5 * sq})`; ctx.fillRect(-HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2); }
+  if (p.bn) { ctx.fillStyle = `rgba(30,16,10,${.86 * p.bn})`; ctx.fillRect(-HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2); } // charred
   if (p.s === 'ko') { ctx.fillStyle = 'rgba(20,8,40,.28)'; ctx.fillRect(-HEAD_R, -HEAD_R, HEAD_R * 2, HEAD_R * 2); }
   ctx.restore();
   ctx.scale(HEAD_R / 40, HEAD_R / 40);
@@ -1380,6 +1510,7 @@ function drawArm(p, i, now) {
   ctx.fillStyle = '#eef3f8'; ctx.fill(); ctx.stroke();
   ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1.5; line(8, -3, 26, -3);
   ctx.restore();
+  if (V.fin && V.fin.stage === 'gas' && V.fin.w === i) drawGasProps(p, now);
   // the twisting hand, drawn in front of the opponent
   if (p.s === 'twist') {
     const hx = p.x + p.f * 86 + Math.cos(now * .03) * 3, hy = p.y - 76 + Math.sin(now * .03) * 3, a0 = now * .02 * p.f;
@@ -1502,15 +1633,19 @@ function drawCenter(now) {
     else if (F.stage === 'walk') bigText('NOT DONE YET…', 72, H * .3, '#fff');
     else if (F.stage === 'stab') {
       if (F.n) bigText(`x${F.n}`, 100, H * .34); else bigText(mine ? 'MASH STAB!' : 'OVERKILL TIME', 76, H * .34);
-      outlined(mine ? (role === 'local' ? `MASH STAB, ${nameOf(F.w).toUpperCase()}!` : 'MASH STAB!') : `${nameOf(F.w).toUpperCase()} ISN'T FINISHED`, W / 2, H * .34 + 40, 28, '#fff');
+      outlined(mine ? (role === 'local' ? `${nameOf(F.w).toUpperCase()}: MASH STAB, OR STAR FOR GASOLINE` : 'MASH STAB, OR STAR FOR GASOLINE') : `${nameOf(F.w).toUpperCase()} ISN'T FINISHED`, W / 2, H * .34 + 40, 28, '#fff');
       const left = clamp(1 - F.t / FIN.time, 0, 1), bw = 300, bx = W / 2 - bw / 2, by = H * .34 + 52;
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by, bw, 10);
       ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, bw * left, 10);
       ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeRect(bx, by, bw, 10);
+    } else if (F.stage === 'gas') {
+      if (F.t < GAS.strike) outlined(`${nameOf(F.w).toUpperCase()} BROUGHT GASOLINE…`, W / 2, H * .32, 34, '#fff');
+      else if (F.t < GAS.ignite) outlined('LIGHT IT UP…', W / 2, H * .32, 34, '#fff');
+      else if (F.t > GAS.ignite + 20) bigText(F.t < 250 ? 'WELL DONE!' : 'EXTRA CRISPY!', 96, H * .3);
     }
   } else if (ph === 'matchEnd') {
     bigText(`${nameOf(V.champ).toUpperCase()} WINS!`, 92, H * .3);
-    outlined(`${V.p[0].w} – ${V.p[1].w}` + (V.fin && V.fin.n ? `  ·  ${V.fin.n} BONUS STAB${V.fin.n === 1 ? '' : 'S'}` : ''), W / 2, H * .3 + 54, 36, '#fff');
+    outlined(`${V.p[0].w} – ${V.p[1].w}` + (V.fin && V.fin.gas ? '  ·  TORCHED' : V.fin && V.fin.n ? `  ·  ${V.fin.n} BONUS STAB${V.fin.n === 1 ? '' : 'S'}` : ''), W / 2, H * .3 + 54, 36, '#fff');
   }
   // "YOU" marker
   if (meIdx >= 0 && V.p[meIdx].pr && (ph === 'countdown' || ph === 'waiting')) {
@@ -1530,6 +1665,15 @@ function drawFx(k) {
     if (f.k === 'spark') {
       f.x += f.vx * k; f.y += f.vy * k; f.vy += .35 * k; f.vx *= .96;
       circle(f.x, f.y, f.r); ctx.fillStyle = f.c; ctx.fill();
+    } else if (f.k === 'flame') {
+      f.x += f.vx * k; f.y += f.vy * k;
+      const q = f.life / f.max, r = f.r * (1 - q * .7);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (1 - q) * .55;
+      ctx.fillStyle = q < .2 ? '#ffe27a' : q < .55 ? '#ff9a1f' : '#ff3d14';
+      ctx.beginPath(); ctx.moveTo(f.x, f.y - r * 1.6); ctx.quadraticCurveTo(f.x + r, f.y, f.x, f.y + r * .7); ctx.quadraticCurveTo(f.x - r, f.y, f.x, f.y - r * 1.6); ctx.fill();
+    } else if (f.k === 'smoke') {
+      f.x += f.vx * k; f.y += f.vy * k; f.r += .25 * k;
+      ctx.globalAlpha = .35 * (1 - f.life / f.max); circle(f.x, f.y, f.r); ctx.fillStyle = '#3a3340'; ctx.fill();
     } else if (f.k === 'blood') {
       f.x += f.vx * k; f.y += f.vy * k; f.vy += .42 * k; f.vx *= .985;
       if (f.y >= f.fy && f.vy > 0) { addStain(f.x, f.fy, f.r); f.life = f.max; }
@@ -1583,10 +1727,12 @@ function render(now) {
   drawCrowd(now, specN);
   ctx.drawImage(layers.front, 0, 0, W, H);
   drawStains();
+  drawGasPuddle();
   const order = V.p[0].s === 'ko' ? [0, 1] : V.p[1].s === 'ko' ? [1, 0] : [0, 1];
   for (const i of order) drawBody(V.p[i], i, now);
   for (const i of order) drawArm(V.p[i], i, now);
   drawStars(now);
+  drawFire(k);
   drawFx(k);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   drawHUD(now);
@@ -1674,7 +1820,7 @@ function snap() {
   return { t: 's', q: ++snapQ, ph: G.phase, pt: G.pt, tm: G.time, rd: G.round, ch: G.champ, lw: G.lw, rs: G.reason, sc: specN,
     fn: G.fin || null, ev: G.ev.filter(e => e.fr >= G.frame - 60),
     p: G.p.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, vx: Math.round(p.vx * 10) / 10, f: p.f, hp: p.hp, g: Math.round(p.g),
-      s: p.s, t: p.t, e: Math.round(p.e * 100) / 100, c: p.c, fl: p.fl, w: p.w, pr: p.pr, a: p.a, m: p.m, am: p.am, tw: p.tw })),
+      s: p.s, t: p.t, e: Math.round(p.e * 100) / 100, c: p.c, fl: p.fl, w: p.w, pr: p.pr, a: p.a, m: p.m, am: p.am, tw: p.tw, bn: Math.round((p.bn || 0) * 100) / 100 })),
     st: G.stars.map(s => [Math.round(s.x), Math.round(s.y), s.vx, Math.round(s.vy * 10) / 10, s.t, s.dead]) };
 }
 function updateSpecs() {
@@ -1866,7 +2012,35 @@ function resetLocal() {
   shakeAmt = 0; flashAmt = 0; for (const k in touchIn) touchIn[k] = 0;
 }
 function setBusy(on) { $$('#btnHost,#btnJoin,#btnWatch').forEach(b => b.disabled = on); $('#btnHost').textContent = on ? 'Connecting…' : '🔪 Create online fight'; }
+// Keep the phone from sleeping mid-fight (Screen Wake Lock; recent iOS and Android).
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && role) keepAwake(true); });
+$('#game').addEventListener('pointerdown', () => { if (role && !wakeLock) keepAwake(true); });
+// No page scrolling, bouncing or pinch-zoom while fighting.
+$('#game').addEventListener('touchmove', e => { if (!e.target.closest('.ovcard')) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', e => { if (role) e.preventDefault(); });
+// Full screen + landscape lock where the browser allows it (Android, iPad; not iPhone Safari).
+const fsEl = document.documentElement;
+const canFull = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+$('#btnFull').hidden = !canFull;
+$('#btnFull').addEventListener('click', async () => {
+  try {
+    if (isFull()) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch (e) { toast("Full screen isn't available in this browser."); }
+});
 function enterGame() {
+  document.body.classList.add('ingame'); keepAwake(true);
   $('#lobby').hidden = true; $('#game').hidden = false;
   $('#ovMsg').hidden = true; $('#ovEnd').hidden = true; $('#ovWait').hidden = true;
   if (role === 'host' || role === 'bot' || role === 'local') V = G;
@@ -1917,7 +2091,8 @@ function leave() {
   peer = null; hostConn = null; clients = []; role = null; G = null; V = null; roomCode = ''; specN = 0;
   clearTimeout(joinTimer); welcomed = false; setBusy(false);
   history.replaceState(null, '', baseUrl());
-  document.body.classList.remove('touchmode');
+  document.body.classList.remove('touchmode', 'ingame'); keepAwake(false);
+  if (isFull()) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {}
   $('#game').hidden = true; $('#lobby').hidden = false; $('#challenge').hidden = true;
   lastUi = ''; leaving = false;
 }
