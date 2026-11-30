@@ -279,7 +279,7 @@ body.touchmode .stagewrap{align-items:flex-start}
           <li><kbd>Shift</kbd> or <kbd>K</kbd> blocks with a pot lid. Blocking wears down your guard, and a broken guard leaves you dizzy.</li>
           <li><kbd>L</kbd> or <kbd>F</kbd> throws a <b>ninja star</b> at face height. You carry 3 and they recharge. Pot lids block them and ducking dodges them.</li>
           <li>Down to 30 health? Get up close, hold <kbd>↓</kbd> and stab for a <b>Dick Twist</b>: three painful twists that can't be blocked. Once per round.</li>
-          <li>Win the match and you get a finisher: mash <b>stab</b> to keep stabbing, or hit <b>star</b> to bring out the gasoline.</li>
+          <li>Win the match and you get a finisher: mash <b>stab</b> to keep stabbing, and hit <b>star</b> to finish them off with gasoline when you're done.</li>
           <li>Only face hits count. Ducking dodges standing stabs. Jump-stabs hit duckers. Jump over a blocker to stab the back of their head.</li>
           <li>Best of 3 rounds, 60 seconds each. On phones you get touch buttons (turn sideways for a bigger arena).</li>
           <li>Same keyboard: P1 <kbd>WASD</kbd> + <kbd>E</kbd> stab / <kbd>Q</kbd> block / <kbd>F</kbd> star. P2 <kbd>IJKL</kbd> or arrows + <kbd>U</kbd> stab / <kbd>O</kbd> block / <kbd>H</kbd> star.</li>
@@ -790,15 +790,14 @@ function finishStep(G, ins) {
     w.t++; const d = tx - w.x;
     if (Math.abs(d) <= 6) {
       w.x = tx; w.vx = 0; w.f = -l.f;
-      if (F.q) startGas(G, F, w);
-      else { setS(w, 'mount'); F.stage = 'stab'; F.t = 0; emit(G, { k: 'mount', p: w.i }); }
+      setS(w, 'mount'); F.stage = 'stab'; F.t = 0; F.ls = 0; emit(G, { k: 'mount', p: w.i });
     }
     else { w.f = d > 0 ? 1 : -1; w.vx = w.f * 5; w.x += w.vx; if (w.s !== 'walk') setS(w, 'walk'); }
   } else if (F.stage === 'stab') {
     w.t++;
     const over = F.t >= FIN.time;
-    if (pressedT && !over && (w.c === 0 || w.c > 8)) { startGas(G, F, w); return; }
-    if (pressed && !over && (w.c === 0 || w.c > 8)) w.c = 1;
+    if (pressedT && !F.q) { F.q = 1; F.qt = F.t; emit(G, { k: 'gasq', p: w.i }); } // gasoline comes after the stabbing
+    if (pressed && !over && (w.c === 0 || w.c > 8)) { w.c = 1; F.ls = F.t; }
     if (w.c > 0) {
       w.c++;
       if (w.c === 6) emit(G, { k: 'swing', p: w.i });
@@ -809,7 +808,12 @@ function finishStep(G, ins) {
       }
       if (w.c >= 15) w.c = 0;
     }
-    if (over && (w.c === 0 || w.c > 8)) { F.stage = 'done'; w.c = 0; setS(w, 'win'); G.phase = 'matchEnd'; emit(G, { k: 'match', w: F.w, n: F.n }); }
+    const idle = F.q && w.c === 0 && F.t - Math.max(F.ls || 0, F.qt || 0) >= 72; // stopped stabbing: bring the gas now
+    if ((over || idle) && (w.c === 0 || w.c > 8)) {
+      w.c = 0;
+      if (F.q) startGas(G, F, w);
+      else { F.stage = 'done'; setS(w, 'win'); G.phase = 'matchEnd'; emit(G, { k: 'match', w: F.w, n: F.n }); }
+    }
   } else if (F.stage === 'gas') gasStep(G, F, w, l);
 }
 // Gasoline finisher timeline (frames): 0-18 stand up, 18-88 pour, 88-120 step clear,
@@ -1309,6 +1313,7 @@ function onEvent(e) {
     case 'sblock': case 'sclash': burst(e.x, e.y, 'CLINK!', 0, 'grey'); sparks(e.x, e.y, 10, ['#fff', '#ffd23f']); Snd.play('block'); break;
     case 'twist': burst(clamp(e.x, 200, W - 200), FLOOR - 296, 'DICK TWIST!', 1); shake(10); hype = 1; flashAmt = .35; Snd.play('squeak'); break;
     case 'gas': Snd.play('whiff'); break;
+    case 'gasq': Snd.play('glug'); break;
     case 'glug': floatText(e.x, e.y, 'GLUG GLUG', '#e8c547', 30); Snd.play('glug'); break;
     case 'toss': Snd.play('whiff'); break;
     case 'strike': Snd.play('strike'); break;
@@ -1633,19 +1638,21 @@ function drawCenter(now) {
     else if (F.stage === 'walk') bigText('NOT DONE YET…', 72, H * .3, '#fff');
     else if (F.stage === 'stab') {
       if (F.n) bigText(`x${F.n}`, 100, H * .34); else bigText(mine ? 'MASH STAB!' : 'OVERKILL TIME', 76, H * .34);
-      outlined(mine ? (role === 'local' ? `${nameOf(F.w).toUpperCase()}: MASH STAB, OR STAR FOR GASOLINE` : 'MASH STAB, OR STAR FOR GASOLINE') : `${nameOf(F.w).toUpperCase()} ISN'T FINISHED`, W / 2, H * .34 + 40, 28, '#fff');
+      const who = role === 'local' ? `${nameOf(F.w).toUpperCase()}: ` : '';
+      outlined(mine ? who + (F.q ? 'KEEP STABBING · GASOLINE IS NEXT' : 'MASH STAB · STAR ADDS GASOLINE') : `${nameOf(F.w).toUpperCase()} ISN'T FINISHED` + (F.q ? ' · GASOLINE IS NEXT' : ''), W / 2, H * .34 + 40, 28, F.q ? '#ffd23f' : '#fff');
       const left = clamp(1 - F.t / FIN.time, 0, 1), bw = 300, bx = W / 2 - bw / 2, by = H * .34 + 52;
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by, bw, 10);
       ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, bw * left, 10);
       ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeRect(bx, by, bw, 10);
     } else if (F.stage === 'gas') {
-      if (F.t < GAS.strike) outlined(`${nameOf(F.w).toUpperCase()} BROUGHT GASOLINE…`, W / 2, H * .32, 34, '#fff');
+      if (F.n && F.t < GAS.step) bigText(`x${F.n}`, 100, H * .34);
+      if (F.t < GAS.strike) outlined(`${nameOf(F.w).toUpperCase()} BROUGHT GASOLINE…`, W / 2, F.n && F.t < GAS.step ? H * .34 + 40 : H * .32, F.n && F.t < GAS.step ? 28 : 34, '#fff');
       else if (F.t < GAS.ignite) outlined('LIGHT IT UP…', W / 2, H * .32, 34, '#fff');
       else if (F.t > GAS.ignite + 20) bigText(F.t < 250 ? 'WELL DONE!' : 'EXTRA CRISPY!', 96, H * .3);
     }
   } else if (ph === 'matchEnd') {
     bigText(`${nameOf(V.champ).toUpperCase()} WINS!`, 92, H * .3);
-    outlined(`${V.p[0].w} – ${V.p[1].w}` + (V.fin && V.fin.gas ? '  ·  TORCHED' : V.fin && V.fin.n ? `  ·  ${V.fin.n} BONUS STAB${V.fin.n === 1 ? '' : 'S'}` : ''), W / 2, H * .3 + 54, 36, '#fff');
+    outlined(`${V.p[0].w} – ${V.p[1].w}` + (V.fin && V.fin.gas ? (V.fin.n ? `  ·  ${V.fin.n} STABS + TORCHED` : '  ·  TORCHED') : V.fin && V.fin.n ? `  ·  ${V.fin.n} BONUS STAB${V.fin.n === 1 ? '' : 'S'}` : ''), W / 2, H * .3 + 54, 36, '#fff');
   }
   // "YOU" marker
   if (meIdx >= 0 && V.p[meIdx].pr && (ph === 'countdown' || ph === 'waiting')) {
